@@ -1,8 +1,8 @@
 const fs = require('fs');
 const path = require('path');
 const prisma = require('../config/db');
-const jwt = require('jsonwebtoken');
 const { calculateRoadDistance } = require('../utils/distance');
+const { generateOrderToken } = require('../utils/tokenUtils');
 
 
 // Create new order
@@ -10,38 +10,22 @@ async function createOrder(req, res, next) {
   try {
     const { name, phone, address, items, paymentMethod, deliveryMethod, couponCode, latitude, longitude } = req.body;
 
-    if (!phone || !items || !items.length || !paymentMethod) {
-      return res.status(400).json({ success: false, message: 'Phone, payment method, and items are required' });
+    if (!name || !phone || !items || !items.length || !paymentMethod) {
+      return res.status(400).json({ success: false, message: 'Name, phone, payment method, and items are required' });
     }
 
-    // 1. Find or create Customer
-    let customer = await prisma.customer.findUnique({ where: { phone } });
-    if (!customer) {
-      if (!name) {
-        return res.status(400).json({ success: false, message: 'Name is required for new customers' });
-      }
-      customer = await prisma.customer.create({
-        data: { name, phone, address },
-      });
-    } else {
-      // Update name and address if they changed
-      let updateData = {};
-      if (name && customer.name !== name) updateData.name = name;
-      if (address && customer.address !== address) updateData.address = address;
-      if (Object.keys(updateData).length > 0) {
-        customer = await prisma.customer.update({
-          where: { phone },
-          data: updateData
-        });
-      }
-    }
-
-    // 2. Fetch product prices and calculate totals
+    // 2. Fetch product prices in a single batch and calculate totals
     let totalAmount = 0;
     const orderItemsToCreate = [];
 
+    const productIds = [...new Set(items.map(i => Number(i.productId)))];
+    const products = await prisma.product.findMany({
+      where: { id: { in: productIds } }
+    });
+    const productMap = new Map(products.map(p => [p.id, p]));
+
     for (const item of items) {
-      const product = await prisma.product.findUnique({ where: { id: item.productId } });
+      const product = productMap.get(Number(item.productId));
       if (!product) {
         return res.status(404).json({ success: false, message: `Product with ID ${item.productId} not found` });
       }
@@ -142,12 +126,19 @@ async function createOrder(req, res, next) {
 
     // 4. Create Order and OrderItems in database transaction
     const order = await prisma.$transaction(async (tx) => {
+      // Guest contact details are not authenticated profile updates.
+      const customer = await tx.customer.upsert({
+        where: { phone },
+        update: {},
+        create: { name, phone, address },
+      });
       const createdOrder = await tx.order.create({
         data: {
           customerId: customer.id,
           totalAmount: finalTotalAmount,
           paymentMethod,
-          paymentStatus: (paymentMethod.toUpperCase() === 'CASH' || paymentMethod.toUpperCase() === 'UPI') ? 'PENDING' : 'PAID',
+          // Only staff confirmation can mark payment as paid; no gateway is integrated.
+          paymentStatus: 'PENDING',
           status: 'PENDING',
           deliveryMethod: deliveryMethod || 'TAKEAWAY',
           address: deliveryMethod === 'DELIVERY' ? address : null,
@@ -171,7 +162,10 @@ async function createOrder(req, res, next) {
       return createdOrder;
     });
 
-    res.status(201).json({ success: true, message: 'Order placed successfully', order });
+    delete order.customer;
+    delete order.customerId;
+    const trackingToken = generateOrderToken(order.id);
+    res.status(201).json({ success: true, message: 'Order placed successfully', order, trackingToken });
   } catch (error) {
     next(error);
   }
@@ -233,29 +227,10 @@ async function getOrderById(req, res, next) {
       return res.status(404).json({ success: false, message: 'Order not found' });
     }
 
-    // Check if the user is a logged-in admin
-    let isAdmin = false;
-    if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
-      try {
-        const token = req.headers.authorization.split(' ')[1];
-        const decoded = jwt.verify(token, process.env.JWT_SECRET || '1312_cafe_jwt_secret_key_2026_premium');
-        if (decoded.role === 'admin') {
-          isAdmin = true;
-        }
-      } catch (err) {
-        // Not a valid admin token
-      }
-    }
-
-    // If not admin, sanitize customer details to prevent data leak
-    if (!isAdmin && order.customer) {
-      order.customer = {
-        id: order.customer.id,
-        name: order.customer.name,
-        phone: order.customer.phone ? order.customer.phone.replace(/.(?=.{4})/g, '*') : null, // mask phone except last 4 digits
-        address: order.customer.address ? 'Masked' : null,
-        createdAt: order.customer.createdAt
-      };
+    // A guest token grants access to this order, never the shared customer profile.
+    if (!req.isOrderAdmin) {
+      delete order.customer;
+      delete order.customerId;
     }
 
     res.status(200).json({ success: true, order });
@@ -278,6 +253,10 @@ async function updateOrderStatus(req, res, next) {
     const validStatuses = ['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED'];
     if (status && !validStatuses.includes(status)) {
       return res.status(400).json({ success: false, message: 'Invalid order status' });
+    }
+
+    if (paymentStatus && !['PENDING', 'PAID'].includes(paymentStatus)) {
+      return res.status(400).json({ success: false, message: 'Invalid payment status' });
     }
 
     const existingOrder = await prisma.order.findUnique({
@@ -331,11 +310,6 @@ async function trackOrder(req, res, next) {
         status: true,
         totalAmount: true,
         createdAt: true,
-        customer: {
-          select: {
-            name: true,
-          }
-        },
         items: {
           select: {
             quantity: true,
@@ -395,6 +369,7 @@ async function cancelOrder(req, res, next) {
       data: { status: 'CANCELLED' }
     });
 
+    delete cancelledOrder.customerId;
     res.status(200).json({ success: true, message: 'Order cancelled successfully', order: cancelledOrder });
   } catch (error) {
     next(error);

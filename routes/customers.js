@@ -32,6 +32,8 @@ router.delete(
 
 router.post(
   '/',
+  protect,
+  adminOnly,
   [
     body('name')
       .notEmpty().withMessage('Name is required')

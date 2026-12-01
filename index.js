@@ -21,15 +21,32 @@ const reportRoutes = require('./routes/reports');
 
 const app = express();
 const PORT = process.env.PORT || 5000;
+app.set('trust proxy', 1);
 
 // Security Middlewares
 app.use(helmet({
   crossOriginResourcePolicy: false, // Allow loading images from different origins if needed
 }));
+const allowedOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim()).filter(Boolean)
+  : [
+      'http://localhost:5173',
+      'http://localhost:5174',
+      'http://127.0.0.1:5173',
+      'http://127.0.0.1:5174',
+      'https://1312cafe.in',
+      'https://www.1312cafe.in',
+    ];
+
 app.use(cors({
-  origin: '*', // Customize this as needed
+  origin: (origin, callback) => {
+    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+    return callback(new Error('Not allowed by CORS'));
+  },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'x-tracking-token'],
 }));
 
 // Rate Limiter for all routes
@@ -80,27 +97,27 @@ app.listen(PORT, () => {
   console.log(`Server is running in ${process.env.NODE_ENV || 'development'} mode on port ${PORT}`);
   console.log(`Swagger documentation available at http://localhost:${PORT}/api-docs`);
 
-  // DB Cleanup Task: delete orders older than 3 days to save space
-  const prisma = require('./config/db');
-  const purgeOldOrders = async () => {
-    try {
-      const threeDaysAgo = new Date();
-      threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
-      const result = await prisma.order.deleteMany({
-        where: {
-          createdAt: {
-            lt: threeDaysAgo
+  // DB Cleanup Task: opt-in via ENABLE_ORDER_PURGE=true so order history is preserved by default
+  if (process.env.ENABLE_ORDER_PURGE === 'true') {
+    const prisma = require('./config/db');
+    const purgeOldOrders = async () => {
+      try {
+        const threeDaysAgo = new Date();
+        threeDaysAgo.setDate(threeDaysAgo.getDate() - 3);
+        const result = await prisma.order.deleteMany({
+          where: {
+            createdAt: {
+              lt: threeDaysAgo
+            }
           }
-        }
-      });
-      console.log(`[DB Cleanup] Successfully purged ${result.count} orders older than 3 days.`);
-    } catch (err) {
-      console.error('[DB Cleanup] Error purging old orders:', err.message);
-    }
-  };
+        });
+        console.log(`[DB Cleanup] Successfully purged ${result.count} orders older than 3 days.`);
+      } catch (err) {
+        console.error('[DB Cleanup] Error purging old orders:', err.message);
+      }
+    };
 
-  // Run on startup
-  purgeOldOrders();
-  // Run every 24 hours
-  setInterval(purgeOldOrders, 24 * 60 * 60 * 1000);
+    purgeOldOrders();
+    setInterval(purgeOldOrders, 24 * 60 * 60 * 1000);
+  }
 });

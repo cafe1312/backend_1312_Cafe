@@ -1,6 +1,7 @@
 const express = require('express');
 const { body } = require('express-validator');
 const { adminLogin, adminRegister, customerAuth, refreshToken } = require('../controllers/authController');
+const { protect, adminOnly } = require('../middleware/authMiddleware');
 const { validateRequest } = require('../middleware/validationMiddleware');
 
 const router = express.Router();
@@ -17,9 +18,11 @@ router.post(
 
 router.post(
   '/admin/register',
+  protect,
+  adminOnly,
   [
     body('username').isLength({ min: 4 }).withMessage('Username must be at least 4 characters long'),
-    body('password').isLength({ min: 6 }).withMessage('Password must be at least 6 characters long'),
+    body('password').isLength({ min: 12, max: 72 }).withMessage('Password must be between 12 and 72 characters long'),
     validateRequest
   ],
   adminRegister

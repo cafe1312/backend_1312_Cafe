@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const prisma = require('../config/db');
+const { getJwtSecret } = require('../utils/tokenUtils');
 
 async function protect(req, res, next) {
   let token;
@@ -13,7 +14,7 @@ async function protect(req, res, next) {
   }
 
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || '1312_cafe_jwt_secret_key_2026_premium');
+    const decoded = jwt.verify(token, getJwtSecret());
     
     // Check if admin or customer
     if (decoded.role === 'admin') {
@@ -24,12 +25,7 @@ async function protect(req, res, next) {
       req.user = admin;
       req.user.role = 'admin';
     } else {
-      const customer = await prisma.customer.findUnique({ where: { id: decoded.id } });
-      if (!customer) {
-        return res.status(401).json({ success: false, message: 'User not found' });
-      }
-      req.user = customer;
-      req.user.role = 'customer';
+      return res.status(401).json({ success: false, message: 'This session is no longer supported' });
     }
     
     next();

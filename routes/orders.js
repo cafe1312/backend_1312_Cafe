@@ -3,6 +3,7 @@ const { body, param, query } = require('express-validator');
 const { createOrder, getOrders, getOrderById, updateOrderStatus, trackOrder, cancelOrder, deleteOrder, cleanupOrders } = require('../controllers/orderController');
 const { protect, adminOnly } = require('../middleware/authMiddleware');
 const { validateRequest } = require('../middleware/validationMiddleware');
+const { orderAccess } = require('../middleware/orderAccess');
 
 const router = express.Router();
 
@@ -13,17 +14,17 @@ router.post(
       .notEmpty().withMessage('Phone number is required')
       .trim().isLength({ min: 5, max: 20 }).withMessage('Phone number must be between 5 and 20 characters'),
     body('name')
-      .optional({ nullable: true, checkFalsy: true })
+      .notEmpty().withMessage('Name is required')
       .trim().isLength({ min: 1, max: 100 }).withMessage('Name must be between 1 and 100 characters'),
     body('address')
       .optional({ nullable: true, checkFalsy: true })
       .trim().isLength({ max: 200 }).withMessage('Address must not exceed 200 characters'),
     body('paymentMethod')
       .notEmpty().withMessage('Payment method is required')
-      .trim().isIn(['CASH', 'CARD', 'UPI', 'cash', 'card', 'upi']).withMessage('Invalid payment method'),
+      .trim().toUpperCase().isIn(['CASH', 'CARD', 'UPI']).withMessage('Invalid payment method'),
     body('deliveryMethod')
       .optional()
-      .trim().isIn(['TAKEAWAY', 'DELIVERY', 'takeaway', 'delivery']).withMessage('Invalid delivery method'),
+      .trim().toUpperCase().isIn(['TAKEAWAY', 'DELIVERY']).withMessage('Invalid delivery method'),
     body('couponCode')
       .optional({ nullable: true, checkFalsy: true })
       .trim().isAlphanumeric().isLength({ max: 20 }),
@@ -64,6 +65,7 @@ router.get(
     param('id').isInt().withMessage('Order ID must be an integer'),
     validateRequest
   ],
+  orderAccess,
   getOrderById
 );
 
@@ -74,8 +76,10 @@ router.put(
   [
     param('id').isInt().withMessage('Order ID must be an integer'),
     body('status')
-      .notEmpty().withMessage('Status is required')
+      .optional()
       .trim().isIn(['PENDING', 'PREPARING', 'READY', 'COMPLETED', 'CANCELLED']).withMessage('Invalid status value'),
+    body('paymentStatus').optional().isIn(['PENDING', 'PAID']).withMessage('Invalid payment status'),
+    body().custom(value => Boolean(value.status || value.paymentStatus)).withMessage('Status or payment status is required'),
     validateRequest
   ],
   updateOrderStatus
@@ -87,6 +91,7 @@ router.get(
     param('id').isInt().withMessage('Order ID must be an integer'),
     validateRequest
   ],
+  orderAccess,
   trackOrder
 );
 
@@ -96,6 +101,7 @@ router.post(
     param('id').isInt().withMessage('Order ID must be an integer'),
     validateRequest
   ],
+  orderAccess,
   cancelOrder
 );
 

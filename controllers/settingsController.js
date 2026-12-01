@@ -72,6 +72,8 @@ function ensureSettingsExist() {
       deliveryChargePerKm: 10.0,
       signatureProductIds: [],
       popularCategoryIds: [],
+      diskProductIds: [],
+      kitchenStrips: [],
       heroImages: [],
       homeHeroTitle: "Where Craft Meets Tranquility",
       homeHeroSubtitle: "Experience premium coffee brewing and fresh artisanal bites crafted with precision, served in our modern aesthetic sanctuary.",
@@ -99,6 +101,14 @@ function ensureSettingsExist() {
       }
       if (!data.hasOwnProperty('popularCategoryIds')) {
         data.popularCategoryIds = [];
+        modified = true;
+      }
+      if (!data.hasOwnProperty('diskProductIds')) {
+        data.diskProductIds = [];
+        modified = true;
+      }
+      if (!data.hasOwnProperty('kitchenStrips')) {
+        data.kitchenStrips = [];
         modified = true;
       }
       if (!data.hasOwnProperty('heroImages')) {
@@ -215,6 +225,8 @@ async function updateSettings(req, res, next) {
       deliveryChargePerKm,
       signatureProductIds,
       popularCategoryIds,
+      diskProductIds,
+      kitchenStrips,
       heroImages,
       homeHeroTitle,
       homeHeroSubtitle,
@@ -245,6 +257,8 @@ async function updateSettings(req, res, next) {
       deliveryChargePerKm: deliveryChargePerKm !== undefined ? parseFloat(deliveryChargePerKm) : currentData.deliveryChargePerKm,
       signatureProductIds: signatureProductIds !== undefined ? signatureProductIds : (currentData.signatureProductIds || []),
       popularCategoryIds: popularCategoryIds !== undefined ? popularCategoryIds : (currentData.popularCategoryIds || []),
+      diskProductIds: diskProductIds !== undefined ? diskProductIds : (currentData.diskProductIds || []),
+      kitchenStrips: kitchenStrips !== undefined ? kitchenStrips : (currentData.kitchenStrips || []),
       heroImages: heroImages !== undefined ? heroImages : (currentData.heroImages || []),
       homeHeroTitle: homeHeroTitle !== undefined ? homeHeroTitle : currentData.homeHeroTitle,
       homeHeroSubtitle: homeHeroSubtitle !== undefined ? homeHeroSubtitle : currentData.homeHeroSubtitle,

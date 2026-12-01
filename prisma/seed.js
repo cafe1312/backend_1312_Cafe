@@ -1,168 +1,221 @@
+require('dotenv').config();
 const { PrismaClient } = require('@prisma/client');
-const bcrypt = require('bcryptjs');
+const { setupAdmin } = require('../utils/adminSetup');
+const menuImages = require('../data/menu-images.json');
 
 const prisma = new PrismaClient();
 
+const IMAGES = {
+  mocktails: '/menu/mocktails.jpg',
+  shakes: '/menu/shakes.jpg',
+  meals: '/menu/meals.jpg',
+  bites: '/menu/bites.jpg',
+  momos: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=700&auto=format&fit=crop&q=80',
+  sandwiches: 'https://images.unsplash.com/photo-1528735602780-2552fd46c7af?w=700&auto=format&fit=crop&q=80',
+  pizza: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=700&auto=format&fit=crop&q=80',
+  burgers: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=700&auto=format&fit=crop&q=80',
+  broasted: 'https://images.unsplash.com/photo-1562967914-608f82629710?w=700&auto=format&fit=crop&q=80',
+  buckets: 'https://images.unsplash.com/photo-1626645738196-c2a7c87a8f58?w=700&auto=format&fit=crop&q=80',
+  shawarma: 'https://images.unsplash.com/photo-1529006557810-274b9b2fc783?w=700&auto=format&fit=crop&q=80',
+};
+
 async function main() {
-  console.log('Seeding 1312 Cafe database with actual menu...');
+  console.log('Seeding 1312 Cafe database with complete menu...');
 
-  // 1. Create Default Admin
-  const adminPassword = '1312Cafe@1312';
-  const passwordHash = await bcrypt.hash(adminPassword, 10);
-  const admin = await prisma.admin.upsert({
-    where: { username: 'cafe1312' },
-    update: {
-      passwordHash,
-    },
-    create: {
-      username: 'cafe1312',
-      passwordHash,
-      role: 'admin',
-    },
-  });
-  console.log('Admin seeded: cafe1312 / 1312Cafe@1312');
+  // Provision only from explicit credentials; reseeding preserves existing passwords.
+  await setupAdmin(prisma);
+  console.log('Admin setup checked.');
 
-  // Delete old default admin to secure the app
-  await prisma.admin.deleteMany({
-    where: {
-      username: 'admin'
-    }
-  });
-
-  // Clear existing items to avoid duplicates
-  await prisma.orderItem.deleteMany({});
-  await prisma.order.deleteMany({});
-  await prisma.product.deleteMany({});
-  await prisma.category.deleteMany({});
-  await prisma.coupon.deleteMany({});
-
-  // 2. Create Categories
+  // 2. Create 11 Categories
   const categories = [
-    { name: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Mocktails', image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Shakes', image: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Meals', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500&auto=format&fit=crop&q=60' },
-    { name: 'Shawarma', image: 'https://images.unsplash.com/photo-1561651823-34fed022540e?w=500&auto=format&fit=crop&q=60' }
+    { name: 'Mocktails', image: IMAGES.mocktails },
+    { name: 'Shakes', image: IMAGES.shakes },
+    { name: 'Meals', image: IMAGES.meals },
+    { name: 'Bites', image: IMAGES.bites },
+    { name: 'Momos', image: IMAGES.momos },
+    { name: 'Sandwiches', image: IMAGES.sandwiches },
+    { name: 'Pizza', image: IMAGES.pizza },
+    { name: 'Burgers', image: IMAGES.burgers },
+    { name: 'Broasted Chicken', image: IMAGES.broasted },
+    { name: 'Buckets', image: IMAGES.buckets },
+    { name: 'Shawarma', image: IMAGES.shawarma },
   ];
 
-  const seededCategories = [];
+  const categoryMap = new Map();
   for (const cat of categories) {
-    const item = await prisma.category.create({
-      data: cat,
-    });
-    seededCategories.push(item);
+    const created = await prisma.category.upsert({ where: { name: cat.name }, update: {}, create: cat });
+    categoryMap.set(created.name, created.id);
   }
-  console.log('Categories seeded.');
+  console.log(`Seeded ${categories.length} categories.`);
 
-  // 3. Create Products
+  // 3. Create All Products
   const products = [
-    // MOMOS
-    { name: 'Veg Steam Momos (10 pcs)', description: 'Classic steamed momos filled with fresh vegetables, served with spicy red chutney.', price: 119.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
-    { name: 'Non-Veg Steam Momos (10 pcs)', description: 'Classic steamed momos filled with tender chicken mince, served with spicy chutney.', price: 139.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
-    { name: 'Veg Tandoor Momos (10 pcs)', description: 'Momos marinated in rich tandoori spices and grilled to smoky perfection.', price: 149.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
-    { name: 'Non-Veg Tandoor Momos (10 pcs)', description: 'Chicken momos marinated in tandoori paste and char-grilled.', price: 169.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
-    { name: 'Veg Peri Peri Fried Momos (10 pcs)', description: 'Fried veg momos tossed in spicy, tangy peri peri seasoning.', price: 139.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
-    { name: 'Non-Veg Peri Peri Fried Momos (10 pcs)', description: 'Fried chicken momos tossed in firey peri peri powder.', price: 159.00, categoryName: 'Momos', image: 'https://images.unsplash.com/photo-1534422298391-e4f8c172dddb?w=500&auto=format&fit=crop' },
+    // 1. Mocktails
+    { name: 'Minty Mojito', description: 'Refreshing blend of fresh mint, lime, and sparkling soda.', price: 59, isVeg: true, categoryName: 'Mocktails', image: '/menu/mocktails.jpg' },
+    { name: 'Green Apple Mojito', description: 'Crisp green apple cooler muddled with mint and lime.', price: 59, isVeg: true, categoryName: 'Mocktails', image: 'https://www.thecocktaildb.com/images/media/drink/metwgh1606770327.jpg' },
+    { name: 'Ocean Breeze', description: 'Chilled blue curacao citrus spritz over crushed ice.', price: 69, isVeg: true, categoryName: 'Mocktails', image: 'https://www.thecocktaildb.com/images/media/drink/vwxrsw1478251483.jpg' },
+    { name: 'Spicy Guava', description: 'Pink guava mocktail with a tangy chilli-salt rim.', price: 89, isVeg: true, categoryName: 'Mocktails', image: 'https://www.thecocktaildb.com/images/media/drink/wfqmgm1630406820.jpg' },
+    { name: 'Thirsty Watermelon', description: 'Sweet crushed watermelon cooler with fresh mint.', price: 99, isVeg: true, categoryName: 'Mocktails', image: 'https://www.thecocktaildb.com/images/media/drink/07iep51598719977.jpg' },
 
-    // SANDWICHES
-    { name: 'Coleslaw Sandwich', description: 'Creamy coleslaw stuffing with fresh cucumber and carrots in buttered bread.', price: 79.00, categoryName: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop' },
-    { name: 'Cheese Corn Sandwich', description: 'Sweet corn kernels mixed with melted cheese and mild herbs.', price: 89.00, categoryName: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop' },
-    { name: 'Bombay Masala Sandwich', description: 'Traditional Bombay style sandwich with spiced potato mash, green chutney, and veggies.', price: 119.00, categoryName: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop' },
-    { name: 'Chipotle Chicken Sandwich', description: 'Shredded chicken in smoky, spicy chipotle spread layered with lettuce.', price: 99.00, categoryName: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop' },
-    { name: 'Chicken Club Sandwich', description: 'Double-decker loaded sandwich with chicken, egg, cheese, and tomatoes.', price: 139.00, categoryName: 'Sandwiches', image: 'https://images.unsplash.com/photo-1509722747041-616f39b57569?w=500&auto=format&fit=crop' },
+    // 2. Shakes
+    { name: 'Classic Cold Coffee', description: 'Creamy café-style blended espresso and chilled milk.', price: 59, isVeg: true, categoryName: 'Shakes', image: '/menu/shakes.jpg' },
+    { name: 'Strawberry Shake', description: 'Thick creamy milkshake blended with sweet strawberries.', price: 69, isVeg: true, categoryName: 'Shakes', image: 'https://www.thecocktaildb.com/images/media/drink/vdp2do1487603520.jpg' },
+    { name: 'Oreo Shake', description: 'Rich chocolate milkshake blended with crunchy Oreo cookies.', price: 99, isVeg: true, categoryName: 'Shakes', image: 'https://www.thecocktaildb.com/images/media/drink/7j1z2e1487603414.jpg' },
+    { name: 'KitKat Shake', description: 'Indulgent chocolate shake blended with crisp KitKat wafers.', price: 119, isVeg: true, categoryName: 'Shakes', image: 'https://www.thecocktaildb.com/images/media/drink/uqxqsy1468876703.jpg' },
 
-    // BITES
-    { name: 'French Fries', description: 'Classic salted golden crispy French potato fries.', price: 89.00, categoryName: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500' },
-    { name: 'Peri Peri Fries', description: 'Crispy fries dusted with hot and spicy peri peri seasoning.', price: 119.00, categoryName: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500' },
-    { name: 'Cheesy Fries', description: 'Hot fries smothered in creamy cheese sauce.', price: 139.00, categoryName: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500' },
-    { name: 'Chicken Popcorn', description: 'Bite-sized crispy nuggets of tender seasoned chicken.', price: 119.00, categoryName: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500' },
-    { name: 'Chicken Cheesy Fries', description: 'Fries topped with crispy chicken popcorn chunks and melted cheese sauce.', price: 149.00, categoryName: 'Bites', image: 'https://images.unsplash.com/photo-1573080496219-bb080dd4f877?w=500' },
+    // 3. Meals
+    { name: 'Veg Meal', description: 'Herb Chilli Burger + Salted Fries + Minty Mojito.', price: 199, isVeg: true, categoryName: 'Meals', image: '/menu/meals.jpg' },
+    { name: 'Chicken Meal', description: 'Classic Chicken Burger + Salted Fries + Minty Mojito.', price: 199, isVeg: false, categoryName: 'Meals', image: 'https://www.themealdb.com/images/media/meals/lgmnff1763789847.jpg' },
 
-    // MOCKTAILS
-    { name: 'Minty Mojito', description: 'Refreshing blend of lime, fresh mint leaves, simple syrup, and sparkling soda.', price: 59.00, categoryName: 'Mocktails', image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500' },
-    { name: 'Green Apple Mojito', description: 'Cool soda drink infused with tart green apple syrup, mint, and lime.', price: 59.00, categoryName: 'Mocktails', image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500' },
-    { name: 'Ocean Breeze', description: 'Stunning blue curacao mocktail with sprite and lime.', price: 69.00, categoryName: 'Mocktails', image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500' },
-    { name: 'Thirsty Watermelon', description: 'Fresh sweet watermelon mocktail topped with mint and ice.', price: 99.00, categoryName: 'Mocktails', image: 'https://images.unsplash.com/photo-1513558161293-cdaf765ed2fd?w=500' },
+    // 4. Bites
+    { name: 'French Fries', description: 'Classic golden crispy salted potato fries.', price: 89, isVeg: true, categoryName: 'Bites', image: '/menu/bites.jpg' },
+    { name: 'Peri Peri Fries', description: 'Crispy fries tossed in bold spicy peri peri seasoning.', price: 119, isVeg: true, categoryName: 'Bites', image: 'https://www.themealdb.com/images/media/meals/j223gc1784579841.jpg' },
+    { name: 'BBQ Cheese Fries', description: 'Golden fries topped with smoky BBQ glaze and melted cheese.', price: 129, isVeg: true, categoryName: 'Bites', image: 'https://www.themealdb.com/images/media/meals/vdwloy1713225718.jpg' },
+    { name: 'Cheesy Fries', description: 'Hot crispy fries smothered in rich molten cheese sauce.', price: 139, isVeg: true, categoryName: 'Bites', image: 'https://www.themealdb.com/images/media/meals/020z181619788503.jpg' },
+    { name: 'Chicken Cheesy Fries', description: 'Loaded fries topped with seasoned chicken and melted cheese.', price: 149, isVeg: false, categoryName: 'Bites', image: 'https://www.themealdb.com/images/media/meals/nmxec11782498644.jpg' },
+    { name: 'Fried Chicken Fries', description: 'Crispy fries loaded with crunchy fried chicken bites.', price: 169, isVeg: false, categoryName: 'Bites', image: 'https://www.themealdb.com/images/media/meals/9ya6o71780262651.jpg' },
 
-    // SHAKES
-    { name: 'Classic Cold Coffee', description: 'Perfect rich creamy blend of espresso and vanilla ice cream.', price: 59.00, categoryName: 'Shakes', image: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500' },
-    { name: 'Strawberry Shake', description: 'Creamy milkshake blended with fresh strawberry syrup.', price: 69.00, categoryName: 'Shakes', image: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500' },
-    { name: 'Oreo Shake', description: 'Indulgent shake blended with Oreo cookies and chocolate syrup.', price: 99.00, categoryName: 'Shakes', image: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500' },
-    { name: 'KitKat Shake', description: 'Thick chocolate milkshake blended with crunchy KitKat bars.', price: 119.00, categoryName: 'Shakes', image: 'https://images.unsplash.com/photo-1572490122747-3968b75cc699?w=500' },
+    // 5. Momos (10 pcs)
+    { name: 'Veg Steam Momos (10 pcs)', description: 'Steam Momos (10 pcs) — delicate veg dumplings with spicy red chutney.', price: 119, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/uyqrrv1511553350.jpg' },
+    { name: 'Chicken Steam Momos (10 pcs)', description: 'Steam Momos (10 pcs) — juicy minced chicken dumplings with spicy chutney.', price: 139, isVeg: false, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/jbw8m11780155348.jpg' },
+    { name: 'Paneer Steam Momos (10 pcs)', description: 'Steam Momos (10 pcs) — spiced paneer-stuffed dumplings with house dip.', price: 149, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/sfahy01763752319.jpg' },
+    { name: 'Veg Peri Peri Fried Momos (10 pcs)', description: 'Fried Peri Peri Momos (10 pcs) — crisp veg momos tossed in fiery peri peri.', price: 139, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/oemdp11779556068.jpg' },
+    { name: 'Chicken Peri Peri Fried Momos (10 pcs)', description: 'Fried Peri Peri Momos (10 pcs) — crispy chicken momos with peri peri dust.', price: 159, isVeg: false, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/dd7t4d1764877271.jpg' },
+    { name: 'Paneer Peri Peri Fried Momos (10 pcs)', description: 'Fried Peri Peri Momos (10 pcs) — golden paneer momos in spicy peri peri.', price: 169, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/tsdbcq1764795636.jpg' },
+    { name: 'Veg Kurkure Momos (10 pcs)', description: 'Kurkure Momos (10 pcs) — ultra-crunchy breaded veg momos with dip.', price: 149, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/45xxr21593348847.jpg' },
+    { name: 'Chicken Kurkure Momos (10 pcs)', description: 'Kurkure Momos (10 pcs) — extra-crispy coated chicken momos.', price: 169, isVeg: false, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/bjeq6g1782505296.jpg' },
+    { name: 'Paneer Kurkure Momos (10 pcs)', description: 'Kurkure Momos (10 pcs) — crunchy golden paneer momos served hot.', price: 179, isVeg: true, categoryName: 'Momos', image: 'https://www.themealdb.com/images/media/meals/g6xb8m1764875029.jpg' },
 
-    // PIZZAS
-    { name: 'Margherita Pizza', description: 'Classic single-cheese pizza with fresh basil and premium tomato base.', price: 99.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
-    { name: 'Cheese Chilly Pizza', description: 'Pizza topped with spicy green chillies and loaded mozzarella cheese.', price: 119.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
-    { name: 'Fresh Farm Pizza', description: 'Topped with bell peppers, onions, tomatoes, sweet corn, and mushrooms.', price: 149.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
-    { name: 'Classic Chicken Pizza', description: 'Topped with seasoned chicken chunks, onions, and extra cheese.', price: 139.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
-    { name: 'Peri Peri Chicken Pizza', description: 'Spicy chicken pizza with hot peri peri drizzle and fresh onions.', price: 159.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
-    { name: 'Tandoori Chicken Pizza', description: 'Topped with clay-oven baked tandoori chicken tikka, onions, and capsicum.', price: 179.00, categoryName: 'Pizzas', image: 'https://images.unsplash.com/photo-1513104890138-7c749659a591?w=500' },
+    // 6. Sandwiches
+    { name: 'Veg Chutney Sandwich', description: 'Veg Sandwiches — fresh cucumber, tomato, and house green mint chutney.', price: 79, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/djdg8l1784578885.jpg' },
+    { name: 'Cheese Corn Sandwich', description: 'Veg Sandwiches — sweet golden corn and melted mozzarella.', price: 89, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/j80gmw1764372176.jpg' },
+    { name: 'Veg Grill Sandwich', description: 'Veg Sandwiches — spiced veggies grilled crisp with butter.', price: 99, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/xr0n4r1576788363.jpg' },
+    { name: 'Veg Cheese Garlic Sandwich', description: 'Veg Sandwiches — roasted garlic butter, veggies, and melted cheese.', price: 119, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/sbx7n71587673021.jpg' },
+    { name: 'Bombay Masala Sandwich', description: 'Veg Sandwiches — classic Bombay spiced potato mash, chutney, and veggies.', price: 119, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/xutquv1505330523.jpg' },
+    { name: 'Chipotle Chicken Sandwich', description: 'Chicken Sandwiches — shredded chicken in smoky chipotle mayo.', price: 99, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/wooxjq1784663522.jpg' },
+    { name: 'Chicken Garlic Sandwich', description: 'Chicken Sandwiches — savoury garlic-seasoned chicken and herbs.', price: 99, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/ae6clc1760524712.jpg' },
+    { name: 'Chicken Tikka Sandwich', description: 'Chicken Sandwiches — tandoori-spiced chicken tikka with mint mayo.', price: 119, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/o93jur1782769321.jpg' },
+    { name: 'Chicken Club Sandwich', description: 'Chicken Sandwiches — triple-layered loaded chicken club sandwich.', price: 139, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/sypxpx1515365095.jpg' },
+    { name: 'Melting Chicken Cheese Sandwich', description: 'Chicken Sandwiches — tender chicken overflowing with molten cheese.', price: 159, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/fk80jp1763280767.jpg' },
+    // Sandwich Add-Ons
+    { name: 'Extra Cheese (Sandwich Add-On)', description: 'Sandwich Add-On — extra layer of melted cheese.', price: 20, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/uuuspp1511297945.jpg' },
+    { name: 'Extra Corn (Sandwich Add-On)', description: 'Sandwich Add-On — extra sweet golden corn.', price: 20, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/syqypv1486981727.jpg' },
+    { name: 'Extra Chicken (Sandwich Add-On)', description: 'Sandwich Add-On — extra portion of seasoned chicken.', price: 30, isVeg: false, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/mp9z0i1782238092.jpg' },
+    { name: 'Extra Veggies (Sandwich Add-On)', description: 'Sandwich Add-On — extra fresh garden veggies.', price: 30, isVeg: true, categoryName: 'Sandwiches', image: 'https://www.themealdb.com/images/media/meals/wruvqv1511880994.jpg' },
 
-    // BURGERS
-    { name: 'Veggie Burger', description: 'Crispy vegetable patty layered with onion, tomato, lettuce, and classic mayonnaise.', price: 69.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
-    { name: 'Hub Chilly Burger', description: 'Veg patty topped with spicy green chilli sauce and cheese slice.', price: 89.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
-    { name: 'Double Cheese Burger', description: 'Double crispy veg patty with double cheese slices and signature burger sauce.', price: 139.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
-    { name: 'Classic Chicken Burger', description: 'Grilled chicken patty with fresh lettuce, onions, and creamy mayo.', price: 89.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
-    { name: 'Chicken Tikka Burger', description: 'Succulent chicken tikka patty with mint mayo and pickled onions.', price: 119.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
-    { name: 'Loaded Crunchy Burger', description: 'Thick crispy chicken breast patty loaded with pickles, cheese, and spicy dressing.', price: 159.00, categoryName: 'Burgers', image: 'https://images.unsplash.com/photo-1568901346375-23c9450c58cd?w=500' },
+    // 7. Pizza
+    { name: 'Margherita Pizza', description: 'Veg Pizza — classic tomato base with melted mozzarella and basil.', price: 99, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/lrfdwz1764438393.jpg' },
+    { name: 'Cheese Chilly Pizza', description: 'Veg Pizza — fiery green chillies and generous mozzarella.', price: 119, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/wf49qs1763075222.jpg' },
+    { name: 'Golden Corn Pizza', description: 'Veg Pizza — sweet golden corn kernels on a cheesy crust.', price: 139, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/x0lk931587671540.jpg' },
+    { name: 'Fresh Farm Pizza', description: 'Veg Pizza — bell peppers, onions, tomatoes, and crisp veggies.', price: 149, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/1529446352.jpg' },
+    { name: "Exotic Mushroom Pizza (Chef's Special)", description: "Veg Pizza (Chef's Special) — herb-roasted mushrooms and rich mozzarella.", price: 159, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/qxytrx1511304021.jpg' },
+    { name: 'Veg Melting Cheese Pizza', description: 'Veg Pizza — extra-indulgent molten cheese blend on crisp crust.', price: 179, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/qtuwxu1468233098.jpg' },
+    { name: "Paneer Tikka Pizza (Chef's Special)", description: "Veg Pizza (Chef's Special) — char-grilled paneer tikka, peppers, and onions.", price: 199, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/qrqywr1503066605.jpg' },
+    { name: 'Classic Chicken Pizza', description: 'Chicken Pizza — seasoned chicken chunks with mozzarella.', price: 139, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/8rfd4q1764112993.jpg' },
+    { name: 'Garlic Chicken Pizza', description: 'Chicken Pizza — roasted garlic chicken and herbs.', price: 159, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/13fg4j1764441982.jpg' },
+    { name: 'Peri Peri Chicken Pizza', description: 'Chicken Pizza — spicy peri peri chicken and red onions.', price: 159, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/jgl9qq1764437635.jpg' },
+    { name: 'Tandoori Chicken Pizza', description: 'Chicken Pizza — smoky tandoori chicken tikka and capsicum.', price: 179, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/kgfh3q1763075438.jpg' },
+    { name: 'Melting Cheese Chicken Pizza', description: 'Chicken Pizza — loaded chicken with double molten cheese.', price: 199, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/44bzep1761848278.jpg' },
+    { name: 'Customize Your Own Pizza (Half N Half)', description: 'Half N Half Pizza — choose any two flavours from Veg or Chicken Pizza.', price: 239, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/5tf8j11782236249.jpg' },
+    // Pizza Add-Ons
+    { name: 'Extra Paneer (Pizza Add-On)', description: 'Pizza Add-On — extra spiced paneer cubes.', price: 30, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/m0p0j81765568742.jpg' },
+    { name: 'Extra Chicken (Pizza Add-On)', description: 'Pizza Add-On — extra seasoned chicken topping.', price: 30, isVeg: false, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/sytuqu1511553755.jpg' },
+    { name: 'Extra Cheese (Pizza Add-On)', description: 'Pizza Add-On — extra mozzarella cheese.', price: 30, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/wrssvt1511556563.jpg' },
+    { name: 'Extra Veggies (Pizza Add-On)', description: 'Pizza Add-On — extra bell peppers, onions, and veggies.', price: 30, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/pkopc31683207947.jpg' },
+    { name: 'Extra Corn (Pizza Add-On)', description: 'Pizza Add-On — extra sweet golden corn.', price: 20, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/z0ageb1583189517.jpg' },
+    { name: 'Extra Mushroom (Pizza Add-On)', description: 'Pizza Add-On — extra sliced mushrooms.', price: 30, isVeg: true, categoryName: 'Pizza', image: 'https://www.themealdb.com/images/media/meals/vtqxtu1511784197.jpg' },
 
-    // MEALS & MULTI MEALS
-    { name: 'Veg Burger Meal', description: 'Includes: Hub Chilli Burger, Golden French Fries, and refreshing Minty Mojito.', price: 199.00, categoryName: 'Meals', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500' },
-    { name: 'Non-Veg Burger Meal', description: 'Includes: Classic Chicken Burger, Golden French Fries, and refreshing Minty Mojito.', price: 199.00, categoryName: 'Meals', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500' },
-    { name: 'Veg Multi Meal', description: 'Includes: Margherita Pizza, Double Cheese Burger, Peri Peri Fries, and Ocean Breeze.', price: 399.00, categoryName: 'Meals', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500' },
-    { name: 'Non-Veg Multi Meal', description: 'Includes: Tandoori Chicken Pizza, Loaded Crunchy Burger, Peri Peri Fries, and Ocean Breeze.', price: 499.00, categoryName: 'Meals', image: 'https://images.unsplash.com/photo-1546069901-ba9599a7e63c?w=500' },
+    // 8. Burgers
+    { name: 'Veggie Burger', description: 'Veg Burgers — crispy vegetable patty with lettuce and mayo.', price: 69, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/k420tj1585565244.jpg' },
+    { name: 'Herb Chilli Burger', description: 'Veg Burgers — herb-spiced veg patty with zesty chilli sauce.', price: 89, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/ursuup1487348423.jpg' },
+    { name: 'Veg Mexican Burger', description: 'Veg Burgers — Mexican salsa, jalapeños, and crunchy veg patty.', price: 119, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/41cxjh1683207682.jpg' },
+    { name: 'Veg BBQ Burger', description: 'Veg Burgers — smoky BBQ glazed veg patty with crisp slaw.', price: 129, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/3m8yae1763257951.jpg' },
+    { name: "Double Cheese Burger (Chef's Special)", description: "Veg Burgers (Chef's Special) — double patty with double melted cheese.", price: 139, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/tbj1bs1764118062.jpg' },
+    { name: "Veg Jumbo Burger (Chef's Special)", description: "Veg Burgers (Chef's Special) — stacked jumbo veg burger with house sauce.", price: 159, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/zub3s91764110535.jpg' },
+    { name: 'Classic Chicken Burger', description: 'Fried Chicken Burgers — crispy chicken fillet with lettuce and mayo.', price: 89, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/02s6gc1763799560.jpg' },
+    { name: 'Chicken Spicy Burger', description: 'Fried Chicken Burgers — fiery spiced crispy chicken burger.', price: 99, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/flrajf1762341295.jpg' },
+    { name: 'Mexican Chicken Burger', description: 'Fried Chicken Burgers — crispy chicken with salsa and jalapeños.', price: 109, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/urtpqw1487341253.jpg' },
+    { name: 'BBQ Chicken Burger', description: 'Fried Chicken Burgers — crispy chicken glazed in smoky BBQ sauce.', price: 129, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/ra2k8a1764365055.jpg' },
+    { name: 'Tandoori Chicken Burger', description: 'Fried Chicken Burgers — tandoori-spiced chicken with mint mayo.', price: 139, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/qwicc91764368097.jpg' },
+    { name: "Jumbo Chicken Burger (Chef's Special)", description: "Fried Chicken Burgers (Chef's Special) — towering double-crunch chicken burger.", price: 179, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/zadvgb1699012544.jpg' },
+    // Burger Add-Ons
+    { name: 'Extra Cheese (Burger Add-On)', description: 'Burger Add-On — extra melted cheese slice.', price: 20, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/81ahfr1784394567.jpg' },
+    { name: 'Extra Chicken (Burger Add-On)', description: 'Burger Add-On — extra crispy chicken fillet.', price: 30, isVeg: false, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/z267f71764364072.jpg' },
+    { name: 'Extra Veg Patty (Burger Add-On)', description: 'Burger Add-On — extra crispy veg patty.', price: 30, isVeg: true, categoryName: 'Burgers', image: 'https://www.themealdb.com/images/media/meals/60oc3k1699009846.jpg' },
 
-    // SHAWARMA
-    { name: 'Classic Shawarma', description: 'Slow-roasted chicken wrapped in pita bread with garlic sauce and pickles.', price: 69.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1561651823-34fed022540e?w=500' },
-    { name: 'Hot and Spicy Shawarma', description: 'Spicy chicken shawarma wrapped with chilli flakes and hot garlic paste.', price: 79.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1626700051175-6518c4793f06?w=500' },
-    { name: 'Cheesy Shawarma', description: 'Standard shawarma loaded with extra shredded mozzarella cheese.', price: 99.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1619535860434-ba1d8fa12536?w=500' },
-    { name: 'Peri Peri Shawarma', description: 'Tender chicken shawarma seasoned with firey peri peri powder.', price: 119.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1561651823-34fed022540e?w=500' },
-    { name: 'BBQ Shawarma', description: 'Roasted chicken tossed in smoky hickory BBQ sauce, wrapped in warm pita.', price: 119.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1626700051175-6518c4793f06?w=500' },
-    { name: 'Mexican Cheese Shawarma', description: 'Shawarma with jalapeños, salsa, and melted Mexican blend cheese.', price: 129.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1619535860434-ba1d8fa12536?w=500' },
-    { name: 'Tandoori Shawarma', description: 'Grilled chicken marinated in tandoori masala, wrapped with mint chutney.', price: 129.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1561651823-34fed022540e?w=500' },
-    { name: 'Open Shawarma', description: 'Deconstructed chicken shawarma served in a platter with pita, fries, and garlic dip.', price: 149.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1626700051175-6518c4793f06?w=500' },
-    { name: 'Open Cheesy Shawarma', description: 'Deconstructed open shawarma platter loaded with cheese and baked.', price: 169.00, categoryName: 'Shawarma', image: 'https://images.unsplash.com/photo-1619535860434-ba1d8fa12536?w=500' },
+    // 9. Broasted Chicken
+    { name: 'Chicken Popcorn (12 pcs)', description: '12 pcs — bite-sized crispy golden seasoned chicken popcorn.', price: 119, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/feh9k21784665694.jpg' },
+    { name: 'Chicken Strips (3 pcs)', description: '3 pcs — tender, crunchy broasted chicken breast strips.', price: 120, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/4hzyvq1763792564.jpg' },
+    { name: 'Chicken Strips (6 pcs)', description: '6 pcs — shareable pack of crunchy broasted chicken strips.', price: 219, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/wyxwsp1486979827.jpg' },
+    { name: 'Chicken Drumstick (3 pcs)', description: '3 pcs — juicy broasted chicken drumsticks with crisp golden crust.', price: 179, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/er4d081765186828.jpg' },
+    { name: 'Chicken Drumstick (6 pcs)', description: '6 pcs — family-size pack of crispy broasted drumsticks.', price: 349, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/cj56fs1762340001.jpg' },
+    { name: 'Chicken Wings (3 pcs)', description: '3 pcs — crispy, flavour-packed broasted hot wings.', price: 89, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/tyywsw1505930373.jpg' },
+    { name: 'Chicken Wings (6 pcs)', description: '6 pcs — 6-piece pack of crispy broasted hot wings.', price: 179, isVeg: false, categoryName: 'Broasted Chicken', image: 'https://www.themealdb.com/images/media/meals/qpxvuq1511798906.jpg' },
+
+    // 10. Buckets
+    { name: 'Budget Bucket', description: '1 Drumstick + 1 Strip + 1 Hot Wing.', price: 159, isVeg: false, categoryName: 'Buckets', image: 'https://www.themealdb.com/images/media/meals/pqulvm1763282839.jpg' },
+    { name: 'Small Bucket', description: '2 Drumsticks + 6 Strips + 6 Hot Wings.', price: 489, isVeg: false, categoryName: 'Buckets', image: 'https://www.themealdb.com/images/media/meals/qptpvt1487339892.jpg' },
+    { name: 'Family Bucket', description: '4 Drumsticks + 12 Strips + 12 Hot Wings.', price: 899, isVeg: false, categoryName: 'Buckets', image: 'https://www.themealdb.com/images/media/meals/1525872624.jpg' },
+
+    // 11. Shawarma — Peeta Rolls
+    { name: 'Classic Chicken Shawarma (Peeta Roll)', description: 'Peeta Roll — slow-roasted chicken with garlic sauce and pickles.', price: 69, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/kcv6hj1598733479.jpg' },
+    { name: 'Hot and Spicy Shawarma (Peeta Roll)', description: 'Peeta Roll — fiery chilli-garlic chicken shawarma wrap.', price: 79, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/i8l2fu1763742525.jpg' },
+    { name: 'Cheesy Shawarma (Peeta Roll)', description: 'Peeta Roll — roasted chicken shawarma loaded with melted cheese.', price: 99, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/swo87v1763595282.jpg' },
+    { name: 'Peri Peri Shawarma (Peeta Roll)', description: 'Peeta Roll — tender chicken tossed in bold peri peri spice.', price: 119, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/hcg6l91763596970.jpg' },
+    { name: 'BBQ Shawarma (Peeta Roll)', description: 'Peeta Roll — smoky hickory BBQ chicken wrapped in warm pita.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/7ytdtz1784833420.jpg' },
+    { name: 'Mexican Cheese Shawarma (Peeta Roll)', description: 'Peeta Roll — salsa, jalapeños, and melted cheese shawarma.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/bqx8mc1782684286.jpg' },
+    { name: 'Tandoori Shawarma (Peeta Roll)', description: 'Peeta Roll — tandoori-spiced chicken with mint chutney.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/ji3mho1782499823.jpg' },
+    { name: 'Afgani Shawarma (Peeta Roll)', description: 'Peeta Roll — rich, creamy Afgani-spiced chicken wrap.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/zry07j1763779321.jpg' },
+
+    // 11. Shawarma — Tortilla Rolls
+    { name: 'Classic Chicken Shawarma (Tortilla Roll)', description: 'Tortilla Roll — slow-roasted chicken with garlic sauce in soft tortilla.', price: 89, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/fqpqml1764359125.jpg' },
+    { name: 'Hot and Spicy Shawarma (Tortilla Roll)', description: 'Tortilla Roll — fiery chilli-garlic chicken in soft tortilla.', price: 99, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/z458v91763817681.jpg' },
+    { name: 'Cheesy Shawarma (Tortilla Roll)', description: 'Tortilla Roll — roasted chicken loaded with melted cheese.', price: 119, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/1549542994.jpg' },
+    { name: 'Peri Peri Shawarma (Tortilla Roll)', description: 'Tortilla Roll — chicken tossed in zesty peri peri spice.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/5q88l31784664151.jpg' },
+    { name: 'BBQ Shawarma (Tortilla Roll)', description: 'Tortilla Roll — smoky BBQ chicken wrapped in warm tortilla.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/g7jomp1763763994.jpg' },
+    { name: 'Mexican Cheese Shawarma (Tortilla Roll)', description: 'Tortilla Roll — jalapeños, salsa, and melted Mexican cheese.', price: 129, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/4xcfai1763765676.jpg' },
+    { name: 'Tandoori Shawarma (Tortilla Roll)', description: 'Tortilla Roll — tandoori chicken tikka with mint mayo.', price: 149, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/xjii2g1784836867.jpg' },
+    { name: 'Afgani Shawarma (Tortilla Roll)', description: 'Tortilla Roll — creamy Afgani-marinated chicken tortilla wrap.', price: 149, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/tvtxpq1511464705.jpg' },
+
+    // 11. Shawarma — Open Shawarma & Salads
+    { name: 'Open Shawarma', description: 'Open Shawarma & Salads — deconstructed shawarma platter with pita, fries, and garlic dip.', price: 149, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/rwvw8q1765660071.jpg' },
+    { name: 'Open Cheesy Shawarma', description: 'Open Shawarma & Salads — open shawarma platter baked with molten cheese.', price: 169, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/5jdtie1763289302.jpg' },
+    { name: 'Chicken Peri Peri Salad', description: 'Open Shawarma & Salads — fresh greens topped with peri peri chicken.', price: 159, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/fg7d641784666908.jpg' },
+    { name: 'Chicken BBQ Salad', description: 'Open Shawarma & Salads — crisp salad bowl with smoky BBQ chicken.', price: 159, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/x0mreq1784577446.jpg' },
+    { name: 'Chicken Tandoori Salad', description: 'Open Shawarma & Salads — fresh greens with tandoori chicken.', price: 159, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/tvvxpv1511191952.jpg' },
+
+    // 11. Shawarma Add-Ons
+    { name: 'Extra Cheese (Shawarma Add-On)', description: 'Shawarma Add-On — extra melted cheese.', price: 20, isVeg: true, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/rvtvuw1511190488.jpg' },
+    { name: 'Extra Veggies (Shawarma Add-On)', description: 'Shawarma Add-On — extra fresh crunchy veggies.', price: 20, isVeg: true, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/zdyurx1783801146.jpg' },
+    { name: 'Extra Chicken (Shawarma Add-On)', description: 'Shawarma Add-On — extra roasted shawarma chicken.', price: 30, isVeg: false, categoryName: 'Shawarma', image: 'https://www.themealdb.com/images/media/meals/wurrux1468416624.jpg' },
   ];
 
   for (const prod of products) {
-    const category = seededCategories.find(c => c.name === prod.categoryName);
-    if (category) {
+    const categoryId = categoryMap.get(prod.categoryName);
+    if (categoryId && !await prisma.product.findFirst({ where: { name: prod.name, categoryId } })) {
       await prisma.product.create({
         data: {
           name: prod.name,
           description: prod.description,
           price: prod.price,
-          image: prod.image,
+          image: menuImages[prod.name] || prod.image,
           available: true,
-          isVeg: prod.isVeg !== undefined ? prod.isVeg : !prod.name.toLowerCase().includes('chicken') && !prod.name.toLowerCase().includes('non-veg') && !prod.categoryName.toLowerCase().includes('shawarma'),
-          categoryId: category.id,
-        }
+          isVeg: prod.isVeg,
+          categoryId,
+        },
       });
     }
   }
-  console.log('Products seeded.');
+  console.log(`Seeded ${products.length} products.`);
 
   // 4. Create Coupons
-  await prisma.coupon.create({
-    data: {
-      code: 'WELCOME10',
-      discount: 10.0,
-      active: true,
-    }
-  });
-  await prisma.coupon.create({
-    data: {
-      code: 'FREE1312',
-      discount: 13.12,
-      active: true,
-    }
-  });
+  for (const coupon of [
+    { code: 'WELCOME10', discount: 10.0, active: true },
+    { code: 'FREE1312', discount: 13.12, active: true },
+  ]) {
+    await prisma.coupon.upsert({ where: { code: coupon.code }, update: {}, create: coupon });
+  }
   console.log('Coupons seeded.');
-
   console.log('Database seeding completed successfully!');
 }
 

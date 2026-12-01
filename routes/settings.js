@@ -42,6 +42,8 @@ router.put(
     body('deliveryChargePerKm').optional().isFloat({ min: 0 }).withMessage('Delivery charge per km must be a non-negative number'),
     body('signatureProductIds').optional().isArray().withMessage('Signature products must be an array of IDs'),
     body('popularCategoryIds').optional().isArray().withMessage('Popular categories must be an array of IDs'),
+    body('diskProductIds').optional().isArray().withMessage('Disk products must be an array of IDs'),
+    body('kitchenStrips').optional().isArray().withMessage('Kitchen strips must be an array'),
     body('heroImages').optional().isArray().withMessage('Hero images must be an array of URLs'),
     body('kotCustomization').optional().isObject().withMessage('KOT customization must be an object'),
     body('billCustomization').optional().isObject().withMessage('Bill customization must be an object'),
