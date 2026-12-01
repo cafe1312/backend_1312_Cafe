@@ -27,23 +27,36 @@ app.set('trust proxy', 1);
 app.use(helmet({
   crossOriginResourcePolicy: false, // Allow loading images from different origins if needed
 }));
-const allowedOrigins = process.env.CORS_ORIGIN
-  ? process.env.CORS_ORIGIN.split(',').map(o => o.trim()).filter(Boolean)
-  : [
-      'http://localhost:5173',
-      'http://localhost:5174',
-      'http://127.0.0.1:5173',
-      'http://127.0.0.1:5174',
-      'https://1312cafe.in',
-      'https://www.1312cafe.in',
-    ];
+const normalizeOrigin = (origin) => origin.trim().replace(/\/+$/, '');
+const firstPartyOrigins = [
+  'https://1312cafe.in',
+  'https://www.1312cafe.in',
+  'https://admin.1312cafe.in',
+];
+const devOrigins = [
+  'http://localhost:5173',
+  'http://localhost:5174',
+  'http://127.0.0.1:5173',
+  'http://127.0.0.1:5174',
+];
+const envOrigins = process.env.CORS_ORIGIN
+  ? process.env.CORS_ORIGIN.split(',').map(normalizeOrigin).filter(Boolean)
+  : [];
+const allowedOrigins = Array.from(
+  new Set(
+    envOrigins.length > 0
+      ? [...firstPartyOrigins, ...envOrigins]
+      : [...devOrigins, ...firstPartyOrigins]
+  )
+);
 
 app.use(cors({
   origin: (origin, callback) => {
-    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(origin)) {
+    const normalized = origin ? normalizeOrigin(origin) : '';
+    if (!origin || allowedOrigins.includes('*') || allowedOrigins.includes(normalized)) {
       return callback(null, true);
     }
-    return callback(new Error('Not allowed by CORS'));
+    return callback(null, false);
   },
   methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
   allowedHeaders: ['Content-Type', 'Authorization', 'x-tracking-token'],
